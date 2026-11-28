@@ -37,7 +37,7 @@ import mod_updater as mu
 import packs
 
 ROLLBACK_DIRNAME = "rollback"
-SKIP_ON_DUPLICATE = {ROLLBACK_DIRNAME, ".update_tmp", ".vc_tmp"}
+SKIP_ON_DUPLICATE = {ROLLBACK_DIRNAME, ".update_tmp", ".vc_tmp", "rollback_pack", ".pu_tmp"}
 
 
 class VersionChangeError(Exception):

@@ -89,7 +89,9 @@
                      Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
-    <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="*">
+    <!-- Permanent: an upgrade keeps this shortcut instead of deleting and recreating it, so the desktop
+         icon stays where the player put it. (Uninstall leaves the shortcut file behind.) -->
+    <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="*" Permanent="yes">
       <Shortcut Id="DesktopShortcutLnk" Name="Voidbox Launcher" Target="[#MainExeFile]"
                 WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
       <RegistryValue Root="HKCU" Key="Software\Hebby\VoidboxLauncher" Name="desktopShortcut"

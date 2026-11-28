@@ -402,3 +402,50 @@ UK.update({
     'Removed (not in the new pack - Undo brings them back):': 'Видалено (немає в новій збірці - «Скасувати» поверне їх):',
     'Your worlds and configs you edited stay as they are. Mods that are not in the new pack are removed so nothing unneeded is left (Undo brings them back).': 'Ваші світи та змінені вами налаштування залишаться як є. Моди, яких немає в новій збірці, буде прибрано, щоб не лишилось зайвого («Скасувати» поверне їх).',
 })
+
+UK.update({
+    'Storage and disk space': 'Сховище та місце на диску',
+    'Storage and disk space...': 'Сховище та місце на диску...',
+    'Refresh': 'Оновити',
+    'Cancel': 'Скасувати',
+    'Change...': 'Змінити...',
+    'New instances are created in: {0}': 'Нові екземпляри створюються в: {0}',
+    'Scanning {0}...': 'Сканування: {0}...',
+    'Data folder: {0}\n{1} free of {2} on this drive': 'Тека даних: {0}\nВільно {1} із {2} на цьому диску',
+    'folder missing': 'теку не знайдено',
+    'Worlds {0}  -  mods {1}  -  world backups {2}  -  rollbacks {3}': 'Світи {0}  -  моди {1}  -  копії світів {2}  -  відкати {3}',
+    'Move...': 'Перемістити...',
+    'Free up {0}': 'Звільнити {0}',
+    'Shared game files: {0}  -  Java: {1}': 'Спільні файли гри: {0}  -  Java: {1}',
+    'Folders not belonging to any instance: {0}': 'Теки, що не належать жодному екземпляру: {0}',
+    'Where should new instances be created?': 'Де створювати нові екземпляри?',
+    'Free up space': 'Звільнити місце',
+    "Delete the saved undo data of '{0}' ({1})? Your worlds, mods and world backups are not touched, but you won't be able to undo earlier version changes or modpack updates.": 'Видалити збережені дані для скасування в «{0}» ({1})? Світи, моди та копії світів не зачіпаються, але скасувати минулі зміни версії й оновлення збірки буде неможливо.',
+    'Deleting...': 'Видалення...',
+    "Some files couldn't be deleted:": 'Не вдалося видалити деякі файли:',
+    "Move '{0}' to which folder?": 'До якої теки перемістити «{0}»?',
+    'Move instance': 'Переміщення екземпляра',
+    "Move '{0}' ({1}) to {2}?\n\nClose the game first. Copying to another drive can take a while. If anything fails or you cancel, the instance stays where it is.": 'Перемістити «{0}» ({1}) до {2}?\n\nСпочатку закрийте гру. Копіювання на інший диск може тривати. Якщо щось піде не так або ви скасуєте, екземпляр залишиться на місці.',
+    'Copying... {0}% ({1} of {2})': 'Копіювання... {0}% ({1} із {2})',
+    'Cancelling...': 'Скасування...',
+    'Cancelled - the instance stayed where it was.': 'Скасовано - екземпляр залишився на місці.',
+    'Moved to {0}.': 'Переміщено до {0}.',
+    "These old files couldn't be deleted and are still in the old place:": 'Ці старі файли не вдалося видалити, вони залишилися на старому місці:',
+    'Create new instances in {0} from now on?': 'Створювати нові екземпляри в {0} надалі?',
+})
+
+UK.update({
+    "What's new": 'Що нового',
+    "What's new in this version": 'Що нового в цій версії',
+    'No notes for this version.': 'Для цієї версії немає нотаток.',
+    'Voidbox Launcher {0} is ready to install.': 'Voidbox Launcher {0} готовий до встановлення.',
+    'It will install when you close the launcher.': 'Він встановиться під час закриття лаунчера.',
+    'Restart and update': 'Перезапустити й оновити',
+    'Installing the update. Voidbox Launcher will reopen by itself...': 'Встановлюється оновлення. Voidbox Launcher відкриється знову сам...',
+    'Install updates when I close the launcher': 'Встановлювати оновлення під час закриття лаунчера',
+})
+
+UK.update({
+    'Needs the update of: {0}': 'Потрібне оновлення: {0}',
+    "Needs {0}, which isn't installed": 'Потрібен {0}, його не встановлено',
+})

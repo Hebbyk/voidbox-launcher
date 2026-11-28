@@ -403,3 +403,50 @@ RU.update({
     'Removed (not in the new pack - Undo brings them back):': 'Удалено (нет в новой сборке - «Отменить» вернёт их):',
     'Your worlds and configs you edited stay as they are. Mods that are not in the new pack are removed so nothing unneeded is left (Undo brings them back).': 'Ваши миры и изменённые вами настройки останутся как есть. Моды, которых нет в новой сборке, будут убраны, чтобы не осталось лишнего («Отменить» вернёт их).',
 })
+
+RU.update({
+    'Storage and disk space': 'Хранилище и место на диске',
+    'Storage and disk space...': 'Хранилище и место на диске...',
+    'Refresh': 'Обновить',
+    'Cancel': 'Отмена',
+    'Change...': 'Изменить...',
+    'New instances are created in: {0}': 'Новые экземпляры создаются в: {0}',
+    'Scanning {0}...': 'Сканирование: {0}...',
+    'Data folder: {0}\n{1} free of {2} on this drive': 'Папка данных: {0}\nСвободно {1} из {2} на этом диске',
+    'folder missing': 'папка не найдена',
+    'Worlds {0}  -  mods {1}  -  world backups {2}  -  rollbacks {3}': 'Миры {0}  -  моды {1}  -  копии миров {2}  -  откаты {3}',
+    'Move...': 'Переместить...',
+    'Free up {0}': 'Освободить {0}',
+    'Shared game files: {0}  -  Java: {1}': 'Общие файлы игры: {0}  -  Java: {1}',
+    'Folders not belonging to any instance: {0}': 'Папки, не принадлежащие ни одному экземпляру: {0}',
+    'Where should new instances be created?': 'Где создавать новые экземпляры?',
+    'Free up space': 'Освободить место',
+    "Delete the saved undo data of '{0}' ({1})? Your worlds, mods and world backups are not touched, but you won't be able to undo earlier version changes or modpack updates.": 'Удалить сохранённые данные для отмены у «{0}» ({1})? Миры, моды и копии миров не затрагиваются, но отменить прошлые смены версии и обновления сборки будет нельзя.',
+    'Deleting...': 'Удаление...',
+    "Some files couldn't be deleted:": 'Не удалось удалить некоторые файлы:',
+    "Move '{0}' to which folder?": 'В какую папку переместить «{0}»?',
+    'Move instance': 'Перемещение экземпляра',
+    "Move '{0}' ({1}) to {2}?\n\nClose the game first. Copying to another drive can take a while. If anything fails or you cancel, the instance stays where it is.": 'Переместить «{0}» ({1}) в {2}?\n\nСначала закройте игру. Копирование на другой диск может занять время. Если что-то пойдёт не так или вы отмените, экземпляр останется на месте.',
+    'Copying... {0}% ({1} of {2})': 'Копирование... {0}% ({1} из {2})',
+    'Cancelling...': 'Отмена...',
+    'Cancelled - the instance stayed where it was.': 'Отменено - экземпляр остался на месте.',
+    'Moved to {0}.': 'Перемещено в {0}.',
+    "These old files couldn't be deleted and are still in the old place:": 'Эти старые файлы не удалось удалить, они остались на старом месте:',
+    'Create new instances in {0} from now on?': 'Создавать новые экземпляры в {0} в дальнейшем?',
+})
+
+RU.update({
+    "What's new": 'Что нового',
+    "What's new in this version": 'Что нового в этой версии',
+    'No notes for this version.': 'Для этой версии нет заметок.',
+    'Voidbox Launcher {0} is ready to install.': 'Voidbox Launcher {0} готов к установке.',
+    'It will install when you close the launcher.': 'Он установится при закрытии лаунчера.',
+    'Restart and update': 'Перезапустить и обновить',
+    'Installing the update. Voidbox Launcher will reopen by itself...': 'Устанавливается обновление. Voidbox Launcher откроется снова сам...',
+    'Install updates when I close the launcher': 'Устанавливать обновления при закрытии лаунчера',
+})
+
+RU.update({
+    'Needs the update of: {0}': 'Нужно обновление: {0}',
+    "Needs {0}, which isn't installed": 'Нужен {0}, он не установлен',
+})

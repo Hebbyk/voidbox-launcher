@@ -57,10 +57,15 @@ class Update:
     sha1: str | None = None
     size: int | None = None
     cf_ids: tuple | None = None   # (project_id, file_id) for the manifest
+    project_id: str | None = None   # Modrinth project id / CurseForge mod id (as text)
+    old_vid: str | None = None      # Modrinth version id installed now / of the new build
+    new_vid: str | None = None
+    requires: tuple = ()            # required dependencies of the NEW build: ((project_id, version_id or None), ...)
+    missing: tuple = ()             # of those, the ones not found among your installed mods (names once known)
 
     @property
     def safe(self) -> bool:
-        return self.channel == "release" and bool(self.url)
+        return self.channel == "release" and bool(self.url) and not self.missing
 
 
 @dataclass
@@ -136,6 +141,17 @@ def cf_fingerprint(data: bytes) -> int:
 def _primary_file(version: dict):
     files = version.get("files") or []
     return next((f for f in files if f.get("primary")), files[0] if files else None)
+
+
+def _required_deps(version: dict) -> tuple:
+    """Required dependencies of a Modrinth version: ((project_id, version_id or None), ...)."""
+    return tuple((d.get("project_id"), d.get("version_id")) for d in (version.get("dependencies") or [])
+                 if d.get("dependency_type") == "required" and (d.get("project_id") or d.get("version_id")))
+
+
+def _cf_required_deps(file: dict) -> tuple:
+    """Required dependencies of a CurseForge file (relationType 3): ((mod id as text, None), ...)."""
+    return tuple((str(d.get("modId")), None) for d in (file.get("dependencies") or []) if d.get("relationType") == 3)
 
 
 def _cf_best(match: dict, mc: str, loader: str | None, require_newer: bool = True):
@@ -214,6 +230,9 @@ def check(inst, cf_api_key: str | None = None, progress=None, target_mc: str | N
                 filename=f["filename"], url=f.get("url"), sha1=(f.get("hashes") or {}).get("sha1"),
                 size=f.get("size"), cf_ids=None))
             report.updates[-1]._project = lat.get("project_id")   # for the title lookup below
+            _u = report.updates[-1]
+            _u.project_id, _u.old_vid, _u.new_vid = lat.get("project_id"), cur.get("id"), lat.get("id")
+            _u.requires = _required_deps(lat)
         else:
             fine(p)
 
@@ -242,7 +261,8 @@ def check(inst, cf_api_key: str | None = None, progress=None, target_mc: str | N
                     new_version=str(best.get("displayName", "?")),
                     channel=CF_RELEASE_TYPES.get(best.get("releaseType"), "release"),
                     filename=best.get("fileName"), url=best.get("downloadUrl"), sha1=sha,
-                    size=best.get("fileLength"), cf_ids=(best.get("modId"), best.get("id"))))
+                    size=best.get("fileLength"), cf_ids=(best.get("modId"), best.get("id")),
+                    project_id=str(best.get("modId")), requires=_cf_required_deps(best)))
             unknown = still_unknown
         except (UpdateError, KeyError, TypeError) as e:
             report.errors.append(f"CurseForge: {e}")
@@ -260,15 +280,23 @@ def check(inst, cf_api_key: str | None = None, progress=None, target_mc: str | N
                     u.new_version, u.channel = str(stable.get("version_number", "?")), "release"
                     u.filename, u.url, u.size = f["filename"], f.get("url"), f.get("size")
                     u.sha1 = (f.get("hashes") or {}).get("sha1")
+                    u.new_vid, u.requires = stable.get("id"), _required_deps(stable)
             except (UpdateError, KeyError, TypeError):
                 pass                                  # keep the beta, clearly tagged
 
+    # required dependencies of the new builds that are not among the installed (Modrinth-recognized) mods
+    installed_projects = {c.get("project_id") for c in current.values() if c}
+    for u in report.updates:
+        if u.source == "modrinth":
+            u.missing = tuple(pid for pid, _v in u.requires if pid and pid not in installed_projects)
+            project_ids.update(u.missing)
     if project_ids:                                   # nicer names than file names
         try:
             ids = json.dumps(sorted(i for i in project_ids if i))
             titles = {pr["id"]: pr.get("title") for pr in _http(f"{MODRINTH}/projects?ids={urllib.parse.quote(ids)}")}
             for u in report.updates:
                 u.title = titles.get(getattr(u, "_project", None)) or u.title
+                u.missing = tuple(titles.get(p) or p for p in u.missing)
         except (UpdateError, KeyError, TypeError):
             pass
     report.updates.sort(key=lambda u: u.title.lower())

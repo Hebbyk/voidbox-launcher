@@ -97,6 +97,12 @@ COLOR_ACCENT = "#A855F7"
 
 DEFAULT_INSTANCES_DIR = core.get_shared_cache_dir().parent / "instances"
 
+
+def _new_instances_dir():
+    """Where new instances are created (changeable in Settings > Storage and disk space)."""
+    import storage
+    return storage.new_instances_dir()
+
 ICON_PATH = BASE_DIR / "icon.ico"
 # Windows groups taskbar buttons (and picks their icon) by this ID. Without
 # our own, a script run via python.exe shows up under Python's icon.
@@ -380,6 +386,7 @@ class LauncherApp(ctk.CTk):
                 pass
         super().__init__()
         self.title(f"Voidbox Launcher {APP_VERSION}")
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
         # CustomTkinter re-applies its own default icon ~200ms after the
         # window appears (it would overwrite one set right here), so set
         # ours after that.
@@ -424,6 +431,7 @@ class LauncherApp(ctk.CTk):
         self.after(100, self._drain_action_queue)
         self._try_restore_login()
         threading.Thread(target=self._check_for_update, daemon=True).start()
+        self.after(1500, self._maybe_show_whats_new)
 
     # ----- updates ---------------------------------------------------------
 
@@ -442,6 +450,7 @@ class LauncherApp(ctk.CTk):
         rel = parse_release(data)
         if rel and is_newer(rel["version"], APP_VERSION):
             self.run_on_main_thread(lambda: self._show_update_banner(rel))
+            self._background_download(rel)
 
     def _show_update_banner(self, rel: dict):
         self._update_rel = rel
@@ -451,6 +460,8 @@ class LauncherApp(ctk.CTk):
         self.update_label.pack(side="left", padx=12, pady=8)
         self.update_btn = ctk.CTkButton(self.update_banner, text=tr("Update now"), width=110, command=self._start_update)
         self.update_btn.pack(side="right", padx=(4, 10), pady=6)
+        if rel.get("sha256"):        # the installer is downloaded in the background first
+            self.update_btn.configure(state="disabled", text=tr("Downloading..."))
         self.update_later_btn = ctk.CTkButton(self.update_banner, text=tr("Later"), width=70, fg_color="transparent",
                                                border_width=1, command=lambda: self.update_banner.pack_forget())
         self.update_later_btn.pack(side="right", padx=4, pady=6)
@@ -494,6 +505,81 @@ class LauncherApp(ctk.CTk):
         self.update_label.configure(text=tr("Update failed."))
         page = (self._update_rel or {}).get("page")
         messagebox.showerror(tr("Update failed"), msg + (tr("\n\nYou can download it manually:\n{0}", page) if page else ""))
+
+    def show_whats_new(self, versions=None):
+        WhatsNewDialog(self, versions or [APP_VERSION])
+
+    def _maybe_show_whats_new(self):
+        """Once, the first time a newer version starts."""
+        import whats_new
+        try:
+            versions = whats_new.versions_to_show(APP_VERSION)
+            whats_new.mark_seen(APP_VERSION)          # first, so a crash can't make it pop up on every start
+            if versions:
+                WhatsNewDialog(self, versions)
+        except Exception as e:
+            print(f"[whats_new] {type(e).__name__}: {e}")
+
+    def _background_download(self, rel: dict):
+        """Runs on the update-check thread right after a newer release is found."""
+        import updater
+        if not rel.get("sha256"):
+            self.run_on_main_thread(self._update_download_failed)
+            return
+        last = [-1]
+
+        def on_progress(done, total):
+            pct = int(done * 100 / total) if total else 0
+            if pct != last[0]:
+                last[0] = pct
+                self.run_on_main_thread(lambda: self.update_label.configure(
+                    text=tr('Downloading {0}... {1}%', rel['version'], pct)))
+        try:
+            msi = updater.download(rel, on_progress=on_progress)
+        except Exception as e:
+            print(f"[update] background download failed ({type(e).__name__}: {e})")
+            self.run_on_main_thread(self._update_download_failed)
+            return
+        self.run_on_main_thread(lambda: self._update_ready(rel, msi))
+
+    def _update_download_failed(self):
+        """The old manual path (download + installer wizard) stays available."""
+        if hasattr(self, "update_btn"):
+            self.update_label.configure(text=tr('Voidbox Launcher {0} is available (you have {1}).',
+                                                self._update_rel["version"], APP_VERSION))
+            self.update_btn.configure(state="normal", text=tr("Update now"), command=self._start_update)
+
+    def _update_ready(self, rel: dict, msi: Path):
+        import updater
+        self._ready_msi = msi
+        text = tr("Voidbox Launcher {0} is ready to install.", rel["version"])
+        if updater.auto_install_enabled():
+            text += " " + tr("It will install when you close the launcher.")
+        self.update_label.configure(text=text)
+        self.update_btn.configure(state="normal", text=tr("Restart and update"), command=self._apply_ready_update)
+
+    def _apply_ready_update(self):
+        import updater
+        try:
+            updater.apply(self._ready_msi, relaunch=True)
+        except Exception as e:
+            messagebox.showerror(tr("Update failed"), str(e))
+            return
+        self.update_label.configure(text=tr("Installing the update. Voidbox Launcher will reopen by itself..."))
+        self.update_btn.configure(state="disabled")
+        self.after(400, self.destroy)
+
+    def _on_close(self):
+        """Window close button: installs a ready update first if the player turned that on in Settings."""
+        msi = getattr(self, "_ready_msi", None)
+        if msi:
+            try:
+                import updater
+                if updater.auto_install_enabled():
+                    updater.apply(msi, relaunch=False)
+            except Exception as e:
+                print(f"[update] couldn't start the install on close ({type(e).__name__}: {e})")
+        self.destroy()
 
     def open_settings(self):
         SettingsDialog(self)
@@ -1324,10 +1410,10 @@ class AddInstanceDialog(ModalDialog):
             return
         loader = self.loader_var.get()
         if loader == "vanilla":
-            instances.create_vanilla(name, mc, DEFAULT_INSTANCES_DIR)
+            instances.create_vanilla(name, mc, _new_instances_dir())
         else:
             instances.create_modded(name, mc, loader, "recommended" if loader == "forge" else "latest",
-                                     DEFAULT_INSTANCES_DIR)
+                                     _new_instances_dir())
         self.on_created()
         self.close()
 
@@ -1368,7 +1454,7 @@ class AddInstanceDialog(ModalDialog):
 
         def worker():
             try:
-                instances.create_from_pack_file(name, path, DEFAULT_INSTANCES_DIR,
+                instances.create_from_pack_file(name, path, _new_instances_dir(),
                                                  curseforge_api_key=api_key, on_progress=on_progress)
                 self.app.run_on_main_thread(self.app._stop_progress)
                 self.app.run_on_main_thread(lambda: messagebox.showinfo(
@@ -1474,7 +1560,7 @@ class InstallPackDialog(ModalDialog):
                 pack_path = search.download_pack_file(chosen["url"], chosen["filename"], download_dir)
                 self.app.run_on_main_thread(lambda: self.app._start_progress_determinate(
                     tr('Installing {0}...', name)))
-                instances.create_from_pack_file(name, str(pack_path), DEFAULT_INSTANCES_DIR,
+                instances.create_from_pack_file(name, str(pack_path), _new_instances_dir(),
                                                  curseforge_api_key=self.curseforge_api_key,
                                                  on_progress=on_progress,
                                                  source_extra={"project_id": self.result["id"],
@@ -2233,6 +2319,7 @@ class UpdatesDialog(ModalDialog):
         self.on_changed = on_changed
         self.updates: list = []
         self.checks: list = []
+        self.requires: dict = {}      # update index -> indexes of updates it needs
         self._busy = True
 
         self.status = ctk.CTkLabel(self, text=tr("Checking mods..."), text_color=COLOR_TEXT_MUTED, anchor="w",
@@ -2295,23 +2382,84 @@ class UpdatesDialog(ModalDialog):
                          text_color=COLOR_TEXT_MUTED).pack(pady=20)
             return
         self.sel_row.pack(fill="x", padx=20, pady=(0, 6), side="bottom")
-        for u in report.updates:
+        by_project = {u.project_id: i for i, u in enumerate(report.updates) if u.project_id}
+        self.requires = {i: set() for i in range(len(report.updates))}
+        for i, u in enumerate(report.updates):
+            for pid, vid in u.requires:
+                j = by_project.get(pid)
+                if j is not None and j != i and not (vid and vid == report.updates[j].old_vid):
+                    self.requires[i].add(j)               # its new build needs the other mod's update
+        for i, u in enumerate(report.updates):
             tag = "" if u.channel == "release" else f"  [{u.channel}]"
             if not u.url:
                 tag += "  [" + tr("download it manually") + "]"
             var = ctk.BooleanVar(value=u.safe)
             cb = ctk.CTkCheckBox(self.list_frame, text=f"{u.title}   {u.old_version}  ->  {u.new_version}{tag}",
-                                 variable=var, command=self._sync_btn)
+                                 variable=var, command=lambda i=i: self._toggled(i))
             if not u.url:
                 cb.configure(state="disabled")
-            cb.pack(anchor="w", pady=3)
+            needs = ", ".join(report.updates[j].title for j in sorted(self.requires[i]))
+            cb.pack(anchor="w", pady=(3, 0 if (needs or u.missing) else 3))
             self.checks.append(var)
+            if needs:
+                ctk.CTkLabel(self.list_frame, text=tr("Needs the update of: {0}", needs), anchor="w", justify="left",
+                             wraplength=440, text_color=COLOR_TEXT_MUTED).pack(anchor="w", padx=(28, 0), pady=(0, 3))
+            if u.missing:
+                ctk.CTkLabel(self.list_frame, text=tr("Needs {0}, which isn't installed", ", ".join(u.missing)),
+                             anchor="w", justify="left", wraplength=440, text_color="#F5B85C").pack(
+                    anchor="w", padx=(28, 0), pady=(0, 3))
+        self._enforce(True)                               # the pre-selection must be consistent too
         self._sync_btn()
 
     def _select(self, stable_only: bool):
         for u, v in zip(self.updates, self.checks):
             v.set(bool(stable_only and u.safe))
+        if stable_only:
+            self._enforce(True)
         self._sync_btn()
+
+    def _needs(self, i):
+        """Updates that update i needs and that can actually be installed from here."""
+        return [j for j in self.requires.get(i, ()) if self.updates[j].url]
+
+    def _toggled(self, i):
+        """Ticking an update ticks the updates it needs; unticking one unticks the updates that need it."""
+        if self.checks[i].get():
+            stack, seen = [i], {i}
+            while stack:
+                for j in self._needs(stack.pop()):
+                    if j not in seen:
+                        seen.add(j)
+                        self.checks[j].set(True)
+                        stack.append(j)
+        else:
+            changed = True
+            while changed:
+                changed = False
+                for a in self.requires:
+                    if self.checks[a].get() and any(not self.checks[j].get() for j in self._needs(a)):
+                        self.checks[a].set(False)
+                        changed = True
+        self._sync_btn()
+
+    def _enforce(self, stable_only: bool):
+        """Makes the ticks consistent: a ticked update gets the updates it needs ticked, or - when only stable
+        ones are wanted and a needed one isn't stable - is unticked itself."""
+        changed = True
+        while changed:
+            changed = False
+            for a in self.requires:
+                if not self.checks[a].get():
+                    continue
+                for j in self._needs(a):
+                    if self.checks[j].get():
+                        continue
+                    if stable_only and not self.updates[j].safe:
+                        self.checks[a].set(False)
+                    else:
+                        self.checks[j].set(True)
+                    changed = True
+                    break
 
     def _sync_btn(self):
         n = sum(1 for v in self.checks if v.get())
@@ -3237,13 +3385,273 @@ class ExportInstanceDialog(ModalDialog):
         threading.Thread(target=worker, daemon=True).start()
 
 
+class WhatsNewDialog(ModalDialog):
+    """Patch notes for the given versions (newest first). The notes are bundled in the app (changelog.py)."""
+
+    def __init__(self, app: LauncherApp, versions: list):
+        import whats_new
+        super().__init__(app, title=tr("What's new"), width=560, height=520)
+        lang = i18n.current_language()
+        ctk.CTkButton(self, text=tr("OK"), width=100, command=self.close).pack(side="bottom", pady=12)
+        box = ctk.CTkScrollableFrame(self)
+        box.pack(fill="both", expand=True, padx=16, pady=(14, 4))
+        for i, v in enumerate(versions):
+            ctk.CTkLabel(box, text=tr("Voidbox Launcher {0}", v), anchor="w",
+                         font=ctk.CTkFont(size=16, weight="bold")).pack(fill="x", pady=(0 if i == 0 else 14, 4))
+            for line in whats_new.notes_for(v, lang):
+                ctk.CTkLabel(box, text="\u2022  " + line, anchor="w", justify="left", wraplength=480).pack(fill="x", pady=2)
+            if not whats_new.notes_for(v, lang):
+                ctk.CTkLabel(box, text=tr("No notes for this version."), anchor="w",
+                             text_color=COLOR_TEXT_MUTED).pack(fill="x")
+
+
+class StorageDialog(ModalDialog):
+    """Where the launcher's data is, how big each instance is (and how much of that is old rollback data),
+    moving an instance to another drive, and where new instances are created."""
+
+    @staticmethod
+    def _fmt(b):
+        return f"{b / 1e9:,.1f} GB" if b >= 1e9 else f"{b / 1e6:,.0f} MB"
+
+    def __init__(self, app: LauncherApp):
+        super().__init__(app, title=tr("Storage and disk space"), width=660, height=660)
+        self._busy, self._cancel, self._action_btns = False, False, []
+        bottom = ctk.CTkFrame(self, fg_color="transparent")
+        bottom.pack(fill="x", padx=20, pady=(0, 12), side="bottom")
+        self.refresh_btn = ctk.CTkButton(bottom, text=tr("Refresh"), width=90, command=self._load,
+                                         fg_color=COLOR_BUTTON_SECONDARY, hover_color=COLOR_BUTTON_SECONDARY_HOVER)
+        self.refresh_btn.pack(side="left")
+        self.cancel_btn = ctk.CTkButton(bottom, text=tr("Cancel"), width=90, command=self._do_cancel,
+                                        fg_color=COLOR_BUTTON_SECONDARY, hover_color=COLOR_BUTTON_SECONDARY_HOVER)
+        self.progress = ctk.CTkProgressBar(self)
+        self.progress.set(0)
+        self.footer = ctk.CTkLabel(self, text="", anchor="w", justify="left", wraplength=600,
+                                   text_color=COLOR_TEXT_MUTED)
+        self.footer.pack(fill="x", padx=20, pady=(0, 4), side="bottom")
+        self.status = ctk.CTkLabel(self, text="", anchor="w", justify="left", wraplength=600,
+                                   text_color=COLOR_TEXT_MUTED)
+        self.drive_lbl = ctk.CTkLabel(self, text="", anchor="w", justify="left", wraplength=600)
+        self.drive_lbl.pack(fill="x", padx=20, pady=(12, 2))
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.pack(fill="x", padx=20)
+        self.dir_lbl = ctk.CTkLabel(row, text="", anchor="w", justify="left", wraplength=470,
+                                    text_color=COLOR_TEXT_MUTED)
+        self.dir_lbl.pack(side="left", fill="x", expand=True)
+        self.dir_btn = ctk.CTkButton(row, text=tr("Change..."), width=90, command=self._change_dir,
+                                     fg_color=COLOR_BUTTON_SECONDARY, hover_color=COLOR_BUTTON_SECONDARY_HOVER)
+        self.dir_btn.pack(side="right")
+        self.status.pack(fill="x", padx=20, pady=(8, 0))
+        self.rows = ctk.CTkScrollableFrame(self)
+        self.rows.pack(fill="both", expand=True, padx=20, pady=8)
+        self._load()
+
+    # ---- scan ---------------------------------------------------------------------------------------------
+    def _load(self):
+        import storage
+        if self._busy:
+            return
+        self._set_busy(True, scanning=True)
+        self.dir_lbl.configure(text=tr("New instances are created in: {0}", str(storage.new_instances_dir())))
+
+        def work():
+            try:
+                data = storage.scan(progress=lambda n: self.app.run_on_main_thread(
+                    lambda: self._say(tr("Scanning {0}...", n))))
+            except Exception as e:
+                data = e
+            self.app.run_on_main_thread(lambda: self._scanned(data))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _say(self, text):
+        if not getattr(self, "_closed", False):
+            self.status.configure(text=text, text_color=COLOR_TEXT_MUTED)
+
+    def _set_busy(self, on: bool, scanning: bool = False, moving: bool = False):
+        self._busy = on
+        for b in self._action_btns + [self.refresh_btn, self.dir_btn]:
+            try:
+                b.configure(state="disabled" if on else "normal")
+            except Exception:
+                pass
+        if on:
+            self.progress.pack(fill="x", padx=20, pady=(0, 6), side="bottom")
+            if scanning:
+                self.progress.configure(mode="indeterminate")
+                self.progress.start()
+            else:
+                self.progress.configure(mode="determinate")
+                self.progress.set(0)
+            if moving:
+                self.cancel_btn.pack(side="right")
+        else:
+            self.progress.stop()
+            self.progress.configure(mode="determinate")
+            self.progress.pack_forget()
+            self.cancel_btn.pack_forget()
+
+    def _scanned(self, data):
+        if getattr(self, "_closed", False):
+            return
+        self._set_busy(False)
+        if isinstance(data, Exception):
+            self.status.configure(text=str(data), text_color="#FF8FAE")
+            return
+        self.status.configure(text="")
+        total, used, free = data["drive"]
+        self.drive_lbl.configure(text=tr("Data folder: {0}\n{1} free of {2} on this drive", data["root"],
+                                         self._fmt(free), self._fmt(total)))
+        for w in self.rows.winfo_children():
+            w.destroy()
+        self._action_btns = []
+        for r in data["instances"]:
+            self._add_row(r)
+        foot = tr("Shared game files: {0}  -  Java: {1}", self._fmt(data["shared"]), self._fmt(data["runtime"]))
+        if data["orphans"]:
+            foot += "\n" + tr("Folders not belonging to any instance: {0}",
+                              "; ".join(f"{o['path']} ({self._fmt(o['total'])})" for o in data["orphans"][:3]))
+        self.footer.configure(text=foot)
+
+    def _add_row(self, r):
+        box = ctk.CTkFrame(self.rows)
+        box.pack(fill="x", pady=3)
+        left = ctk.CTkFrame(box, fg_color="transparent")
+        left.pack(side="left", fill="x", expand=True, padx=10, pady=6)
+        title = f"{r['name']}  -  {self._fmt(r['total'])}" if r["exists"] else f"{r['name']}  -  " + tr("folder missing")
+        ctk.CTkLabel(left, text=title, anchor="w", font=ctk.CTkFont(weight="bold")).pack(fill="x")
+        ctk.CTkLabel(left, anchor="w", justify="left", wraplength=360, text_color=COLOR_TEXT_MUTED,
+                     text=tr("Worlds {0}  -  mods {1}  -  world backups {2}  -  rollbacks {3}", self._fmt(r["saves"]),
+                             self._fmt(r["mods"]), self._fmt(r["world_backups"]), self._fmt(r["rollbacks"]))
+                     ).pack(fill="x")
+        ctk.CTkLabel(left, text=r["path"], anchor="w", wraplength=360, text_color=COLOR_TEXT_MUTED,
+                     font=ctk.CTkFont(size=10)).pack(fill="x")
+        right = ctk.CTkFrame(box, fg_color="transparent")
+        right.pack(side="right", padx=8)
+        if r["exists"]:
+            b = ctk.CTkButton(right, text=tr("Move..."), width=120, command=lambda r=r: self._move(r))
+            b.pack(pady=(6, 3))
+            self._action_btns.append(b)
+            if r["rollbacks"] > 0:
+                b2 = ctk.CTkButton(right, text=tr("Free up {0}", self._fmt(r["rollbacks"])), width=120,
+                                   fg_color=COLOR_BUTTON_SECONDARY, hover_color=COLOR_BUTTON_SECONDARY_HOVER,
+                                   command=lambda r=r: self._clean(r))
+                b2.pack(pady=(0, 6))
+                self._action_btns.append(b2)
+
+    # ---- actions -------------------------------------------------------------------------------------------
+    def _change_dir(self):
+        import storage
+        folder = filedialog.askdirectory(title=tr("Where should new instances be created?"))
+        if not folder:
+            return
+        try:
+            storage.set_new_instances_dir(folder)
+        except storage.StorageError as e:
+            messagebox.showerror(tr("Storage and disk space"), str(e))
+            return
+        self.dir_lbl.configure(text=tr("New instances are created in: {0}", str(storage.new_instances_dir())))
+
+    def _clean(self, r):
+        import storage
+        if not messagebox.askyesno(tr("Free up space"), tr(
+                "Delete the saved undo data of '{0}' ({1})? Your worlds, mods and world backups are not touched, "
+                "but you won't be able to undo earlier version changes or modpack updates.", r["name"],
+                self._fmt(r["rollbacks"]))):
+            return
+        self._set_busy(True, scanning=True)
+        self._say(tr("Deleting..."))
+
+        def work():
+            try:
+                res = storage.clean_snapshots(r["name"])
+            except Exception as e:
+                res = e
+            self.app.run_on_main_thread(lambda: self._cleaned(res))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _cleaned(self, res):
+        if getattr(self, "_closed", False):
+            return
+        self._set_busy(False)
+        if isinstance(res, Exception):
+            messagebox.showerror(tr("Storage and disk space"), str(res))
+        elif res[1]:
+            messagebox.showwarning(tr("Storage and disk space"),
+                                   tr("Some files couldn't be deleted:") + "\n" + "\n".join(res[1][:6]))
+        self._load()
+
+    def _move(self, r):
+        import storage
+        folder = filedialog.askdirectory(title=tr("Move '{0}' to which folder?", r["name"]))
+        if not folder:
+            return
+        target = Path(folder) / Path(r["path"]).name
+        if not messagebox.askyesno(tr("Move instance"), tr(
+                "Move '{0}' ({1}) to {2}?\n\nClose the game first. Copying to another drive can take a while. "
+                "If anything fails or you cancel, the instance stays where it is.", r["name"], self._fmt(r["total"]),
+                str(target))):
+            return
+        self._cancel = False
+        self._set_busy(True, moving=True)
+        last = [-1]
+
+        def on_progress(done, total):
+            pct = int(done * 100 / total) if total else 100
+            if pct != last[0]:
+                last[0] = pct
+                self.app.run_on_main_thread(lambda: self._moving(pct, done, total))
+
+        def work():
+            try:
+                res = storage.move_instance(r["name"], folder, on_progress=on_progress, cancel=lambda: self._cancel)
+            except Exception as e:
+                res = e
+            self.app.run_on_main_thread(lambda: self._moved(res, folder))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _moving(self, pct, done, total):
+        if not getattr(self, "_closed", False):
+            self.progress.set(pct / 100)
+            self.status.configure(text=tr("Copying... {0}% ({1} of {2})", pct, self._fmt(done), self._fmt(total)),
+                                  text_color=COLOR_TEXT_MUTED)
+
+    def _do_cancel(self):
+        self._cancel = True
+        self._say(tr("Cancelling..."))
+
+    def _moved(self, res, folder):
+        import storage
+        if getattr(self, "_closed", False):
+            return
+        self._set_busy(False)
+        if isinstance(res, storage.Cancelled):
+            self.status.configure(text=tr("Cancelled - the instance stayed where it was."))
+        elif isinstance(res, Exception):
+            messagebox.showerror(tr("Move instance"), str(res))
+        else:
+            inst, leftovers = res
+            text = tr("Moved to {0}.", inst.path)
+            if leftovers:
+                text += "\n\n" + tr("These old files couldn't be deleted and are still in the old place:") + "\n" + \
+                        "\n".join(leftovers[:6])
+            messagebox.showinfo(tr("Move instance"), text)
+            if os.path.normcase(os.path.abspath(str(storage.new_instances_dir()))) != \
+                    os.path.normcase(os.path.abspath(folder)):
+                if messagebox.askyesno(tr("Move instance"), tr("Create new instances in {0} from now on?", folder)):
+                    try:
+                        storage.set_new_instances_dir(folder)
+                    except storage.StorageError as e:
+                        messagebox.showerror(tr("Storage and disk space"), str(e))
+            self.app.refresh_instances()
+        self._load()
+
+
 class SettingsDialog(ModalDialog):
     """Settings. For now: interface language. A language change is saved at once and
     takes effect after a restart (the whole window is built from translated text)."""
 
     def __init__(self, app: LauncherApp):
         import world_backup
-        super().__init__(app, title=tr("Settings"), width=420, height=480)
+        super().__init__(app, title=tr("Settings"), width=420, height=660)
         ctk.CTkLabel(self, text=tr("Language:")).pack(pady=(25, 5))
         self.lang_var = ctk.StringVar(value=i18n.LANGUAGES[i18n.current_language()])
         ctk.CTkOptionMenu(self, values=list(i18n.LANGUAGES.values()), variable=self.lang_var,
@@ -3265,6 +3673,14 @@ class SettingsDialog(ModalDialog):
         ctk.CTkLabel(self, text=tr("Leave it empty to use the built-in key. You can get a free key at console.curseforge.com."),
                      wraplength=360, text_color=COLOR_TEXT_MUTED, font=ctk.CTkFont(size=11)).pack(pady=(2, 0))
         self._cf_refresh()
+        ctk.CTkButton(self, text=tr("Storage and disk space..."), command=lambda: StorageDialog(app),
+                      fg_color=COLOR_BUTTON_SECONDARY, hover_color=COLOR_BUTTON_SECONDARY_HOVER).pack(pady=(18, 0))
+        import updater
+        self.auto_update_var = ctk.BooleanVar(value=updater.auto_install_enabled())
+        ctk.CTkSwitch(self, text=tr("Install updates when I close the launcher"), variable=self.auto_update_var,
+                      command=lambda: updater.set_auto_install(self.auto_update_var.get())).pack(pady=(16, 0))
+        ctk.CTkButton(self, text=tr("What's new in this version"), command=app.show_whats_new,
+                      fg_color=COLOR_BUTTON_SECONDARY, hover_color=COLOR_BUTTON_SECONDARY_HOVER).pack(pady=(14, 0))
         self.note = ctk.CTkLabel(self, text="", wraplength=360, text_color=COLOR_TEXT_MUTED)
         self.restart_btn = ctk.CTkButton(self, text="", command=app.restart)
         ctk.CTkLabel(self, text=tr("Version {0}", APP_VERSION),
